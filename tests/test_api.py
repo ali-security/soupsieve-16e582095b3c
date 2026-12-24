@@ -590,6 +590,91 @@ class TestInvalid(util.TestCase):
         with self.assertRaises(TypeError):
             sv.filter('div', "not a tag", flags=flags)
 
+    def test_excessive_selectors(self):
+        """Test excessive selectors."""
+
+        # Build a 500 KB selector string: "a,a,a,...,a" (250,000 items)
+        count = 10000
+        selector = ",".join("a" for _ in range(count))
+
+        # Compile the selector
+        with self.assertRaises(ValueError):
+            sv.compile(selector)
+
+    def test_excessive_group_selectors(self):
+        """Test excessive selectors in `:is()` and `:where()`."""
+
+        count = 10000
+        selector = f':is({"," * count})'
+
+        # Compile the selector
+        with self.assertRaises(ValueError):
+            sv.compile(selector)
+
+        selector = f':where({"," * count})'
+
+        # Compile the selector
+        with self.assertRaises(ValueError):
+            sv.compile(selector)
+
+    def test_excessive_custom_selectors(self):
+        """Test excessive custom selectors."""
+
+        # Build a 500 KB selector string: "a,a,a,...,a" (250,000 items)
+        count = 10000
+        selector = ",".join("a" for _ in range(count))
+
+        # Compile the selector
+        with self.assertRaises(ValueError):
+            sv.compile('div:--custom', custom={':--custom': selector})
+
+    def test_excessive_custom_and_normal_selectors(self):
+        """Test excessive custom and normal selectors."""
+
+        count = 5000
+        selector = ",".join("a" for _ in range(count))
+
+        # Compile the selector
+        with self.assertRaises(ValueError):
+            sv.compile(f':is({selector}):--custom', custom={':--custom': selector})
+
+    def test_excessive_reused_custom_selectors(self):
+        """Test that each reuse of an already compiled custom selector is counted."""
+
+        selector = ",".join("a" for _ in range(100))
+        pattern = ":is({})".format(",".join(":--custom" for _ in range(100)))
+
+        # Compile the selector
+        with self.assertRaises(ValueError):
+            sv.compile(pattern, custom={':--custom': selector})
+
+    def test_excessive_builtin_pseudo_selectors(self):
+        """Test that built-in pseudo-classes count the selector lists they expand to."""
+
+        # The pseudo-class tokens alone stay under the limit, their expansions do not.
+        with self.assertRaises(ValueError):
+            sv.compile('input' + ':checked' * 4000)
+
+        with self.assertRaises(ValueError):
+            sv.compile('p' + ':nth-child(2)' * 5000)
+
+    def test_selectors_under_limit(self):
+        """Test that large selectors under the limit still compile and match."""
+
+        markup = """
+        <div>
+        <p id="1"></p>
+        <span id="2"></span>
+        </div>
+        """
+
+        selector = ",".join("a" for _ in range(1000)) + ", span"
+        soup = self.soup(markup, 'html.parser')
+        self.assertEqual([el['id'] for el in sv.select(selector, soup)], ['2'])
+
+        selector = ":is({}span)".format("," * 1000)
+        self.assertEqual([el['id'] for el in sv.select(selector, soup)], ['2'])
+
 
 class TestSyntaxErrorReporting(util.TestCase):
     """Test reporting of syntax errors."""
